@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "TradeLab",
+  "version": "0.1.0",
+  "description": "Zero-touch session and user profile sync for TradeLab.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": [
+    "https://*.tradingview.com/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*",
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "http://localhost:3000/*",
+      "http://127.0.0.1:3000/*"
+    ]
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*.tradingview.com/chart/*"],
+      "js": ["config/config.js", "content/content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://localhost:3000/*", "http://127.0.0.1:3000/*"],
+      "js": ["config/config.js", "bridge/content-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
