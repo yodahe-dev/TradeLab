@@ -1,54 +1,88 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from app.auth_clerk import CurrentUser, get_current_user
-from app.db import sb_delete, sb_insert, sb_patch, sb_select
-from app.schemas import PairCreate, PairUpdate
+from typing import Any
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.core.config import ensure_user_in_db, get_current_clerk_user, supabase
+from app.schemas.journal import PairCreate, PairUpdate
 
 router = APIRouter(prefix="/pairs", tags=["pairs"])
 
 
+def _clean_symbol(raw: str) -> str:
+    sym = "".join(ch for ch in raw.upper() if ch.isalnum())
+    if not sym:
+        raise HTTPException(status_code=400, detail="Invalid symbol")
+    return sym
+
+
 @router.get("")
-async def list_or_search_pairs(
-    q: str | None = Query(default=None, description="Search symbol"),
-    user: CurrentUser = Depends(get_current_user),
-):
-    params = {"user_id": f"eq.{user.id}", "order": "symbol.asc"}
-    if q and q.strip():
-        params["symbol"] = f"ilike.*{q.strip().upper()}*"
-    return await sb_select("pairs", params)
+def list_pairs(clerk_user: dict[str, Any] = Depends(get_current_clerk_user)):
+    user = ensure_user_in_db(clerk_user)
+    res = supabase.table("pairs").select("*").eq("user_id", user["id"]).order("symbol").execute()
+    return {"items": res.data or []}
 
 
-@router.post("", status_code=201)
-async def create_or_upsert_pair(body: PairCreate, user: CurrentUser = Depends(get_current_user)):
-    rows = await sb_insert(
-        "pairs",
-        {
-            "user_id": user.id,
-            "symbol": body.symbol.strip().upper(),
-            "asset_class": body.asset_class,
-            "pip_size": str(body.pip_size),
-            "contract_size": str(body.contract_size),
-            "is_active": body.is_active,
-        },
-        upsert=True,
-        on_conflict="user_id,symbol",
+@router.post("")
+def create_pair(body: PairCreate, clerk_user: dict[str, Any] = Depends(get_current_clerk_user)):
+    user = ensure_user_in_db(clerk_user)
+    payload = body.model_dump()
+    payload["user_id"] = user["id"]
+    payload["symbol"] = _clean_symbol(payload["symbol"])
+    res = supabase.table("pairs").insert(payload).execute()
+    if not res.data:
+        raise HTTPException(status_code=500, detail="Failed to create pair")
+    return res.data[0]
+
+
+@router.post("/ensure")
+def ensure_pair(body: PairCreate, clerk_user: dict[str, Any] = Depends(get_current_clerk_user)):
+    user = ensure_user_in_db(clerk_user)
+    symbol = _clean_symbol(body.symbol)
+    existing = (
+        supabase.table("pairs")
+        .select("*")
+        .eq("user_id", user["id"])
+        .eq("symbol", symbol)
+        .limit(1)
+        .execute()
     )
-    return rows[0]
+    if existing.data:
+        pair, created = existing.data[0], False
+    else:
+        res = (
+            supabase.table("pairs")
+            .insert({"user_id": user["id"], "symbol": symbol, "asset_class": body.asset_class})
+            .execute()
+        )
+        pair, created = res.data[0], True
+
+    items = supabase.table("pairs").select("*").eq("user_id", user["id"]).order("symbol").execute()
+    return {"created": created, "pair": pair, "items": items.data or []}
 
 
 @router.patch("/{pair_id}")
-async def update_pair(pair_id: str, body: PairUpdate, user: CurrentUser = Depends(get_current_user)):
-    patch = {
-        k: (str(v) if isinstance(v, (int, float)) is False and hasattr(v, "quantize") else v)
-        for k, v in body.model_dump(exclude_none=True).items()
-    }
-    if "symbol" in patch:
-        patch["symbol"] = patch["symbol"].strip().upper()
-    rows = await sb_patch("pairs", {"id": f"eq.{pair_id}", "user_id": f"eq.{user.id}"}, patch)
-    if not rows:
+def update_pair(
+    pair_id: str,
+    body: PairUpdate,
+    clerk_user: dict[str, Any] = Depends(get_current_clerk_user),
+):
+    user = ensure_user_in_db(clerk_user)
+    payload = body.model_dump(exclude_none=True)
+    if "symbol" in payload:
+        payload["symbol"] = _clean_symbol(payload["symbol"])
+    res = (
+        supabase.table("pairs")
+        .update(payload)
+        .eq("id", pair_id)
+        .eq("user_id", user["id"])
+        .execute()
+    )
+    if not res.data:
         raise HTTPException(status_code=404, detail="Pair not found")
-    return rows[0]
+    return res.data[0]
 
 
-@router.delete("/{pair_id}", status_code=204)
-async def delete_pair(pair_id: str, user: CurrentUser = Depends(get_current_user)):
-    await sb_delete("pairs", {"id": f"eq.{pair_id}", "user_id": f"eq.{user.id}"})
+@router.delete("/{pair_id}")
+def delete_pair(pair_id: str, clerk_user: dict[str, Any] = Depends(get_current_clerk_user)):
+    user = ensure_user_in_db(clerk_user)
+    supabase.table("pairs").delete().eq("id", pair_id).eq("user_id", user["id"]).execute()
+    return {"deleted": pair_id}
