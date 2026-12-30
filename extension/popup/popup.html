@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TradeLab</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body data-side="BUY">
+    <div class="tl-bg-marquee" aria-hidden="true">
+      <div id="bgMarqueeTrack" class="tl-bg-marquee-track">
+        TRADELAB SMC ENGINE · XAU/USD · GBP/JPY · AUTO PAIR SYNC · ZERO-LOCK SESSION ·
+        TRADELAB SMC ENGINE · XAU/USD · GBP/JPY · AUTO PAIR SYNC · ZERO-LOCK SESSION ·
+      </div>
+    </div>
+
+    <main class="tl-shell">
+      <header class="tl-header">
+        <div class="tl-brand-group">
+          <span class="tl-brand">TradeLab</span>
+
+          <div class="tl-pair-search-wrap">
+            <input
+              id="pairSearchInput"
+              type="text"
+              autocomplete="off"
+              placeholder="Search/add pair…"
+              class="tl-input-sm"
+            />
+            <div id="pairSuggestBox" class="tl-suggest-box hidden"></div>
+          </div>
+
+          <button id="createPairBtn" type="button" class="tl-btn tl-btn-xs hidden">+ Create</button>
+          <button type="button" data-crud="pairs" class="tl-btn tl-btn-xs">Pairs</button>
+        </div>
+
+        <div class="tl-actions">
+          <button id="themeToggleBtn" type="button" class="tl-btn tl-btn-xs">Light</button>
+          <button id="rotateRatioBtn" type="button" class="tl-btn tl-btn-xs">16:9</button>
+          <button id="openWebBtn" type="button" class="tl-btn tl-btn-xs">Web</button>
+        </div>
+      </header>
+
+      <section id="authGate" class="tl-auth-card hidden">
+        <div style="font-weight: 700; font-size: 13px;">TradeLab Session</div>
+        <div style="color: var(--muted); font-size: 11px;">Sign in once on TradeLab Web to keep your session synced.</div>
+        <button id="webLoginBtn" type="button" class="tl-btn">Open Web Sign-In</button>
+      </section>
+
+      <div id="authedContent" class="tl-bento">
+        <section class="tl-cell area-levels">
+          <div class="tl-row-head">
+            <span class="tl-kicker">Price Levels</span>
+            <span id="autoSideBadge" class="tl-side-buy tl-mono" style="font-size: 10px;">AUTO: BUY</span>
+          </div>
+          <div class="tl-grid-3">
+            <label class="tl-label">
+              <span>Entry *</span>
+              <input id="entryInput" type="number" step="any" placeholder="0.00" class="tl-input" />
+            </label>
+            <label class="tl-label">
+              <span>SL *</span>
+              <input id="slInput" type="number" step="any" placeholder="0.00" class="tl-input" />
+            </label>
+            <label class="tl-label">
+              <span>TP *</span>
+              <input id="tpInput" type="number" step="any" placeholder="0.00" class="tl-input" />
+            </label>
+          </div>
+        </section>
+
+        <section class="tl-cell area-modes">
+          <div class="tl-seg-group">
+            <button type="button" data-mode="REAL_COMP" class="tl-seg seg is-active">REAL+CMP</button>
+            <button type="button" data-mode="REAL" class="tl-seg seg">REAL</button>
+            <button type="button" data-mode="COMP_ONLY" class="tl-seg seg">COMP</button>
+            <button type="button" data-mode="SIG" class="tl-seg seg">SIG</button>
+          </div>
+          <div class="tl-grid-3">
+            <label class="tl-label">
+              <span>Side *</span>
+              <select id="sideSelect" class="tl-select tl-side-buy">
+                <option value="BUY">BUY</option>
+                <option value="SELL">SELL</option>
+              </select>
+            </label>
+            <label class="tl-label">
+              <span>Status *</span>
+              <select id="statusSelect" class="tl-select">
+                <option value="WAITING">WAITING</option>
+                <option value="WIN">WIN</option>
+                <option value="LOSS">LOSS</option>
+                <option value="BE">BE</option>
+                <option value="SL">SL</option>
+                <option value="MANUAL_CLOSE">MANUAL_CLOSE</option>
+              </select>
+            </label>
+            <label class="tl-label">
+              <span>Style *</span>
+              <select id="styleSelect" class="tl-select">
+                <option value="scalp">Scalp</option>
+                <option value="day">Day</option>
+                <option value="swing">Swing</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section class="tl-cell area-time">
+          <div class="tl-row-head">
+            <span class="tl-kicker">Execution Window</span>
+            <button id="toggleDateBtn" type="button" class="tl-btn tl-btn-xs">+ Date</button>
+          </div>
+          <div class="tl-grid-2">
+            <label class="tl-label">
+              <span>Open (opt)</span>
+              <input id="openTimeInput" type="time" class="tl-input" />
+            </label>
+            <label class="tl-label">
+              <span>Close (opt)</span>
+              <input id="endTimeInput" type="time" class="tl-input" />
+            </label>
+          </div>
+          <div id="dateRow" class="tl-grid-2 hidden">
+            <label class="tl-label">
+              <span>Open Date</span>
+              <input id="openDateInput" type="date" class="tl-input" />
+            </label>
+            <label class="tl-label">
+              <span>Close Date</span>
+              <input id="endDateInput" type="date" class="tl-input" />
+            </label>
+          </div>
+        </section>
+
+        <section class="tl-cell area-meta">
+          <span class="tl-kicker">Routing</span>
+          <div id="accountRow" class="tl-label">
+            <div class="tl-row-head">
+              <span>Account (opt)</span>
+              <button type="button" data-crud="accounts" class="tl-btn tl-btn-xs">+</button>
+            </div>
+            <select id="accountSelect" class="tl-select"></select>
+          </div>
+          <div id="compRow" class="tl-label">
+            <div class="tl-row-head">
+              <span>Competition (opt)</span>
+              <button type="button" data-crud="competitions" class="tl-btn tl-btn-xs">+</button>
+            </div>
+            <select id="compSelect" class="tl-select"></select>
+          </div>
+          <div class="tl-label">
+            <div class="tl-row-head">
+              <span>Copy Provider</span>
+              <button type="button" data-crud="copy-streams" class="tl-btn tl-btn-xs">+</button>
+            </div>
+            <select id="copySelect" class="tl-select"></select>
+          </div>
+        </section>
+
+        <section class="tl-cell area-risk">
+          <span class="tl-kicker">Risk Snapshot</span>
+          <div id="realMoneyRow" class="tl-grid-2">
+            <label class="tl-label">
+              <span>SL $</span>
+              <input id="slMoneyInput" type="number" step="any" placeholder="0" class="tl-input" />
+            </label>
+            <label class="tl-label">
+              <span>TP $</span>
+              <input id="tpMoneyInput" type="number" step="any" placeholder="0" class="tl-input" />
+            </label>
+          </div>
+          <label id="manualPnlField" class="tl-label hidden">
+            <span>Manual P&L ($)</span>
+            <input id="pnlInput" type="number" step="any" placeholder="0" class="tl-input" />
+          </label>
+        </section>
+
+        <section class="tl-cell area-caps">
+          <span class="tl-kicker">Chart Snapshots</span>
+          <div class="tl-grid-2">
+            <div id="afterSlot" class="tl-capture-slot">
+              <div class="tl-row-head">
+                <span class="tl-kicker">AFTER *</span>
+                <button id="clearAfterBtn" type="button" class="tl-btn tl-btn-xs hidden">Clear</button>
+              </div>
+              <img id="afterPreview" alt="After preview" class="tl-preview hidden" />
+              <div class="tl-grid-2">
+                <button id="captureAfterBtn" type="button" class="tl-btn tl-btn-xs">Capture</button>
+                <label class="tl-btn tl-btn-xs">
+                  Upload
+                  <input id="uploadAfterInput" type="file" accept="image/*" class="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <div id="beforeSlot" class="tl-capture-slot">
+              <div class="tl-row-head">
+                <span class="tl-kicker">BEFORE *</span>
+                <button id="clearBeforeBtn" type="button" class="tl-btn tl-btn-xs hidden">Clear</button>
+              </div>
+              <img id="beforePreview" alt="Before preview" class="tl-preview hidden" />
+              <div class="tl-grid-2">
+                <button id="captureBeforeBtn" type="button" class="tl-btn tl-btn-xs">Capture</button>
+                <label class="tl-btn tl-btn-xs">
+                  Upload
+                  <input id="uploadBeforeInput" type="file" accept="image/*" class="hidden" />
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="waitingSection" class="tl-cell area-queue">
+          <div class="tl-row-head">
+            <span class="tl-kicker">Waiting Queue</span>
+            <span id="waitingCount" class="tl-kicker">0</span>
+          </div>
+          <ul id="waitingList" class="tl-queue-list"></ul>
+        </section>
+
+        <div id="submitRowWide" class="tl-submit-bar area-submit">
+          <button id="submitBtn" type="button" class="tl-submit-btn">Save Trade</button>
+          <div id="statusMsg" class="tl-status"></div>
+        </div>
+      </div>
+
+      <div id="pairConfirmPopover" class="tl-overlay hidden">
+        <div class="tl-popover-card">
+          <div id="pairConfirmText" style="font-weight: 700;">Create pair?</div>
+          <div style="display: flex; gap: 8px; justify-content: center;">
+            <button id="pairConfirmYesBtn" type="button" class="tl-btn">Create</button>
+            <button id="pairConfirmNoBtn" type="button" class="tl-btn">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="saveAnimBox" class="tl-overlay hidden" style="flex-direction: column; gap: 8px;">
+        <div id="saveAnimRing" class="tl-spinner"></div>
+        <div id="saveAnimTick" class="hidden tl-side-buy" style="font-size: 15px;">✓</div>
+        <div id="saveAnimLabel" style="font-weight: 700; color: #ffffff;">Saving…</div>
+      </div>
+
+      <dialog id="crudModal" class="tl-modal">
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <div class="tl-row-head">
+            <span id="crudTitle" style="font-weight: 700;">Manage</span>
+            <button id="closeCrudBtn" type="button" class="tl-btn tl-btn-xs">Close</button>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <input id="crudNameInput" type="text" placeholder="Symbol or name (e.g. XAUUSD)" class="tl-input" />
+            <button id="crudCreateBtn" type="button" class="tl-btn">Add</button>
+          </div>
+          <div id="crudDuplicateHint" class="tl-kicker hidden"></div>
+          <ul id="crudList" class="tl-queue-list"></ul>
+        </div>
+      </dialog>
+    </main>
+
+    <script src="../config.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

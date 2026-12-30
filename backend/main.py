@@ -25,22 +25,31 @@ app.add_middleware(
 )
 
 
+def _is_allowed_origin(origin: str) -> bool:
+    if not origin:
+        return False
+    if origin in ALLOWED_ORIGINS:
+        return True
+    return bool(EXTENSION_ORIGIN_REGEX) and origin.startswith("chrome-extension://")
+
+
 @app.middleware("http")
 async def handle_options_preflight(request: Request, call_next):
     if request.method == "OPTIONS":
         origin = request.headers.get("origin", "")
+        if not _is_allowed_origin(origin):
+            return Response(status_code=403)
         headers = {
+            "Access-Control-Allow-Origin": origin,
             "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
             "Access-Control-Allow-Headers": request.headers.get(
                 "access-control-request-headers",
                 "Authorization, Content-Type, X-Client-Source",
             ),
+            "Access-Control-Allow-Credentials": "true",
             "Access-Control-Max-Age": "86400",
+            "Vary": "Origin",
         }
-        if origin in ALLOWED_ORIGINS or origin.startswith("chrome-extension://"):
-            headers["Access-Control-Allow-Origin"] = origin
-            headers["Access-Control-Allow-Credentials"] = "true"
-            headers["Vary"] = "Origin"
         return Response(status_code=204, headers=headers)
     return await call_next(request)
 

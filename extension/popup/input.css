@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@keyframes live-blink {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.25; transform: scale(0.82); }
+}
+.animate-live-blink {
+  animation: live-blink 1.15s ease-in-out infinite;
+}

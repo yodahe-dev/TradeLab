@@ -19,24 +19,39 @@
 
   let lastToken = null;
 
+  function postResult(result) {
+    window.postMessage(
+      {
+        source: "SHADOW_EDGE_EXT",
+        type: "TOKEN_SYNC_RESULT",
+        result,
+      },
+      window.location.origin
+    );
+  }
+
   function forwardPayload(payload) {
     if (!payload || payload.source !== "SHADOW_EDGE_WEB") return;
 
     if (payload.type === "CLERK_SIGNED_OUT") {
       lastToken = null;
       try {
+        if (!chrome?.runtime?.id) {
+          postResult({ ok: false, error: "Extension context invalidated" });
+          return;
+        }
         chrome.runtime.sendMessage({ type: "SE_CLEAR_TOKEN" }, (resp) => {
-          window.postMessage(
-            {
-              source: "SHADOW_EDGE_EXT",
-              type: "TOKEN_SYNC_RESULT",
-              result: resp || { ok: true, cleared: true },
-            },
-            window.location.origin
+          const errorMsg = chrome.runtime.lastError?.message || null;
+          postResult(
+            resp || {
+              ok: !errorMsg,
+              cleared: !errorMsg,
+              error: errorMsg || undefined,
+            }
           );
         });
-      } catch {
-        // Ignore if extension context invalidated
+      } catch (err) {
+        postResult({ ok: false, error: String(err) });
       }
       return;
     }
@@ -48,6 +63,11 @@
     if (token === lastToken && !payload.force) return;
 
     try {
+      if (!chrome?.runtime?.id) {
+        postResult({ ok: false, error: "Extension context invalidated" });
+        return;
+      }
+
       chrome.runtime.sendMessage(
         {
           type: "SE_SET_TOKEN",
@@ -65,28 +85,14 @@
             lastToken = token;
           }
 
-          window.postMessage(
-            {
-              source: "SHADOW_EDGE_EXT",
-              type: "TOKEN_SYNC_RESULT",
-              result,
-            },
-            window.location.origin
-          );
+          postResult(result);
         }
       );
     } catch (err) {
-      window.postMessage(
-        {
-          source: "SHADOW_EDGE_EXT",
-          type: "TOKEN_SYNC_RESULT",
-          result: {
-            ok: false,
-            error: `Extension context unavailable: ${String(err)}`,
-          },
-        },
-        window.location.origin
-      );
+      postResult({
+        ok: false,
+        error: `Extension context unavailable: ${String(err)}`,
+      });
     }
   }
 

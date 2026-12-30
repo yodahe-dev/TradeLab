@@ -1,83 +1,98 @@
 import os
+import time
 from typing import Any
-
-import jwt
+import httpx
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jwt import PyJWKClient
 from supabase import Client, create_client
 
 load_dotenv()
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "")
-SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY", "")
-SUPABASE_JWKS_URL = os.getenv("SUPABASE_JWKS_URL", "")
-CLERK_JWKS_URL = os.getenv("CLERK_JWKS_URL", SUPABASE_JWKS_URL)
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+CLERK_JWKS_URL = os.getenv("CLERK_JWKS_URL", "").strip()
+CLERK_ISSUER = os.getenv("CLERK_ISSUER", "").strip()
 
-if not SUPABASE_URL or not SUPABASE_SECRET_KEY:
-    raise RuntimeError("Missing SUPABASE_URL or SUPABASE_SECRET_KEY in .env")
+if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+    raise RuntimeError("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in environment")
 
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
-ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
-EXTENSION_ORIGIN_REGEX = r"^chrome-extension://.*$"
-
-bearer_scheme = HTTPBearer(auto_error=False)
-_jwks_client: PyJWKClient | None = None
+# Tune underlying postgrest httpx client timeouts so transient TLS handshakes don't immediately explode
+try:
+    _timeout = httpx.Timeout(connect=20.0, read=30.0, write=30.0, pool=20.0)
+    supabase.postgrest.session.timeout = _timeout
+except Exception:
+    pass
 
 
-def _get_jwks_client() -> PyJWKClient:
-    global _jwks_client
-    if not CLERK_JWKS_URL:
-        raise HTTPException(status_code=500, detail="Missing CLERK_JWKS_URL / SUPABASE_JWKS_URL")
-    if _jwks_client is None:
-        _jwks_client = PyJWKClient(CLERK_JWKS_URL)
-    return _jwks_client
-
-
-def get_current_clerk_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> dict[str, Any]:
-    if not credentials or credentials.scheme.lower() != "bearer":
-        raise HTTPException(status_code=401, detail="Missing Bearer token")
-    try:
-        signing_key = _get_jwks_client().get_signing_key_from_jwt(credentials.credentials)
-        payload = jwt.decode(
-            credentials.credentials,
-            signing_key.key,
-            algorithms=["RS256", "ES256"],
-            options={"verify_aud": False},
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=401, detail=f"Invalid Clerk token: {exc}") from exc
-
-    if not payload.get("sub"):
-        raise HTTPException(status_code=401, detail="Token missing sub claim")
-    return payload
+def execute_with_retry(query_builder: Any, retries: int = 4, base_delay: float = 0.4) -> Any:
+    last_exc: Exception | None = None
+    for attempt in range(retries):
+        try:
+            return query_builder.execute()
+        except (
+            httpx.ConnectTimeout,
+            httpx.ReadTimeout,
+            httpx.ConnectError,
+            httpx.ReadError,
+            httpx.RemoteProtocolError,
+            ssl.SSLError if "ssl" in globals() else OSError,
+        ) as exc:
+            last_exc = exc
+            if attempt == retries - 1:
+                raise
+            time.sleep(base_delay * (2**attempt))
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("Supabase query failed without exception")
 
 
 def ensure_user_in_db(clerk_user: dict[str, Any]) -> dict[str, Any]:
-    clerk_user_id = clerk_user["sub"]
-    existing = (
+    clerk_id = str(clerk_user.get("sub") or clerk_user.get("user_id") or "").strip()
+    if not clerk_id:
+        raise ValueError("Missing Clerk subject (sub)")
+
+    email = (
+        clerk_user.get("email")
+        or clerk_user.get("primary_email")
+        or f"{clerk_id}@clerk.local"
+    )
+    full_name = (
+        clerk_user.get("name")
+        or clerk_user.get("full_name")
+        or clerk_user.get("username")
+        or "Trader"
+    )
+
+    existing = execute_with_retry(
         supabase.table("users")
         .select("*")
-        .eq("clerk_user_id", clerk_user_id)
+        .eq("clerk_id", clerk_id)
         .limit(1)
-        .execute()
     )
     if existing.data:
         return existing.data[0]
 
-    payload: dict[str, Any] = {"clerk_user_id": clerk_user_id}
-    for col, key in (("email", "email"), ("full_name", "name"), ("avatar_url", "picture")):
-        if clerk_user.get(key):
-            payload[col] = clerk_user[key]
+    inserted = execute_with_retry(
+        supabase.table("users").insert(
+            {
+                "clerk_id": clerk_id,
+                "email": email,
+                "full_name": full_name,
+            }
+        )
+    )
+    if inserted.data:
+        return inserted.data[0]
 
-    res = supabase.table("users").insert(payload).execute()
-    if not res.data:
-        raise HTTPException(status_code=500, detail="Failed to insert user into public.users")
-    return res.data[0]
+    # Race-condition fallback if another request inserted concurrently
+    retry_existing = execute_with_retry(
+        supabase.table("users")
+        .select("*")
+        .eq("clerk_id", clerk_id)
+        .limit(1)
+    )
+    if retry_existing.data:
+        return retry_existing.data[0]
+
+    raise RuntimeError("Failed to ensure user in database")

@@ -1,6 +1,8 @@
 import os
+import time
 from typing import Any
 
+import httpx
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException
@@ -28,6 +30,21 @@ EXTENSION_ORIGIN_REGEX = r"^chrome-extension://.*$"
 
 bearer_scheme = HTTPBearer(auto_error=False)
 _jwks_client: PyJWKClient | None = None
+
+
+def execute_with_retry(query_builder: Any, retries: int = 3, base_delay: float = 0.25) -> Any:
+    """Retry Supabase/PostgREST calls on transient Windows socket resets."""
+    last_exc: Exception | None = None
+    for attempt in range(retries):
+        try:
+            return query_builder.execute()
+        except (httpx.ReadError, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+            last_exc = exc
+            if attempt == retries - 1:
+                raise
+            time.sleep(base_delay * (2**attempt))
+    if last_exc:
+        raise last_exc
 
 
 def _get_jwks_client() -> PyJWKClient:
@@ -62,12 +79,11 @@ def get_current_clerk_user(
 
 def ensure_user_in_db(clerk_user: dict[str, Any]) -> dict[str, Any]:
     clerk_user_id = clerk_user["sub"]
-    existing = (
+    existing = execute_with_retry(
         supabase.table("users")
         .select("*")
         .eq("clerk_user_id", clerk_user_id)
         .limit(1)
-        .execute()
     )
     if existing.data:
         return existing.data[0]
@@ -77,7 +93,7 @@ def ensure_user_in_db(clerk_user: dict[str, Any]) -> dict[str, Any]:
         if clerk_user.get(key):
             payload[col] = clerk_user[key]
 
-    res = supabase.table("users").insert(payload).execute()
+    res = execute_with_retry(supabase.table("users").insert(payload))
     if not res.data:
         raise HTTPException(status_code=500, detail="Failed to insert user into public.users")
     return res.data[0]
